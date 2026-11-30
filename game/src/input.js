@@ -1,6 +1,7 @@
-// Ember Clash II — keyboard input. One job: turn raw key events into the
+// Ember Clash III — keyboard input. One job: turn raw key events into the
 // per-player button state the fighter state machine reads, including
-// edge-triggered presses and double-tap dashes.
+// edge-triggered presses and double-tap dashes. The CPU controller and the
+// screenshot stager produce the same button shape without a keyboard.
 export const P1_KEYS = {
   left: 'KeyA', right: 'KeyD', jump: 'KeyW', crouch: 'KeyS',
   jab: 'KeyF', heavy: 'KeyG', low: 'KeyV', overhead: 'KeyB', super: 'KeyH',
@@ -10,12 +11,14 @@ export const P2_KEYS = {
   jab: 'KeyK', heavy: 'KeyL', low: 'Comma', overhead: 'Period', super: 'Slash',
 };
 const DASH_WINDOW_SECONDS = 0.28;
+const BUTTON_NAMES = [
+  'left', 'right', 'jump', 'crouch', 'jab', 'heavy', 'low', 'overhead', 'super',
+];
 
-function emptyButtons() {
-  return {
-    left: false, right: false, jump: false, crouch: false,
-    jab: false, heavy: false, low: false, overhead: false, super: false,
-  };
+export function emptyButtons() {
+  const buttons = {};
+  for (const name of BUTTON_NAMES) buttons[name] = false;
+  return buttons;
 }
 
 /** A player's live button state, with pressed-this-frame edges. */
@@ -24,38 +27,38 @@ export class PlayerInput {
     this.keyMap = keyMap;
     this.held = emptyButtons();
     this.pressed = emptyButtons();
-    this.lastTapLeft = -10;
-    this.lastTapRight = -10;
+    this.lastTapAt = { left: -10, right: -10 };
     this.dashLeft = false;
     this.dashRight = false;
-    this.now = 0;
   }
 
   buttonFor(code) {
-    for (const [button, key] of Object.entries(this.keyMap)) {
-      if (key === code) return button;
+    for (const name of BUTTON_NAMES) {
+      if (this.keyMap[name] === code) return name;
     }
     return null;
   }
 
   keyDown(code, now) {
     const button = this.buttonFor(code);
-    if (button === null) return;
-    this.now = now;
-    if (!this.held[button]) {
-      this.pressed[button] = true;
-      if (button === 'left' && now - this.lastTapLeft < DASH_WINDOW_SECONDS) this.dashLeft = true;
-      if (button === 'right' && now - this.lastTapRight < DASH_WINDOW_SECONDS) this.dashRight = true;
-      if (button === 'left') this.lastTapLeft = now;
-      if (button === 'right') this.lastTapRight = now;
+    if (button === null || this.held[button]) {
+      if (button !== null) this.held[button] = true;
+      return;
     }
+    this.pressed[button] = true;
     this.held[button] = true;
+    if (button === 'left' || button === 'right') {
+      if (now - this.lastTapAt[button] < DASH_WINDOW_SECONDS) {
+        if (button === 'left') this.dashLeft = true;
+        else this.dashRight = true;
+      }
+      this.lastTapAt[button] = now;
+    }
   }
 
   keyUp(code) {
     const button = this.buttonFor(code);
-    if (button === null) return;
-    this.held[button] = false;
+    if (button !== null) this.held[button] = false;
   }
 
   /** Clear the one-frame edges after the simulation step has read them. */
@@ -65,12 +68,12 @@ export class PlayerInput {
     this.dashRight = false;
   }
 
-  /** A scripted input for the screenshot stager: set held buttons directly. */
+  /** A scripted input for the CPU and the screenshot stager: set the held
+   * buttons directly; rising edges become presses so attacks fire too. */
   setScripted(buttons) {
     const next = emptyButtons();
-    for (const name of Object.keys(next)) next[name] = Boolean(buttons[name]);
-    // Rising edges become presses so attacks fire from scripts too.
-    for (const name of Object.keys(next)) {
+    for (const name of BUTTON_NAMES) next[name] = Boolean(buttons[name]);
+    for (const name of BUTTON_NAMES) {
       this.pressed[name] = next[name] && !this.held[name];
     }
     this.held = next;
@@ -82,14 +85,16 @@ export class Keyboard {
   constructor() {
     this.p1 = new PlayerInput(P1_KEYS);
     this.p2 = new PlayerInput(P2_KEYS);
-    this.anyKeyTime = 0;
+    this.lastKeyAt = 0;
     this.onKeyDown = (event) => {
       if (event.repeat) return;
-      const now = performance.now() / 1000;
-      this.anyKeyTime = now;
+      this.lastKeyAt = performance.now() / 1000;
+      const now = this.lastKeyAt;
       this.p1.keyDown(event.code, now);
       this.p2.keyDown(event.code, now);
-      if (['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Space'].includes(event.code)) event.preventDefault();
+      if (['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Space'].includes(event.code)) {
+        event.preventDefault();
+      }
     };
     this.onKeyUp = (event) => {
       this.p1.keyUp(event.code);

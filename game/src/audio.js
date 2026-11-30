@@ -1,5 +1,6 @@
-// Ember Clash II — sound. One job: every sound effect as a tiny WebAudio
-// synth (no audio files, no network), started on the first user gesture.
+// Ember Clash III — sound. One job: every sound effect as a tiny WebAudio
+// synth (no audio files, no network), started on the first user gesture —
+// hits, blocks, dashes, the announcer's blips and the win jingle.
 export class SoundBank {
   constructor() {
     this.ctx = null;
@@ -25,9 +26,9 @@ export class SoundBank {
     return this.muted;
   }
 
-  tone(freq, dur, type, vol, slideTo) {
+  tone(freq, dur, type, vol, slideTo, delay = 0) {
     if (!this.ctx || this.muted) return;
-    const t0 = this.ctx.currentTime;
+    const t0 = this.ctx.currentTime + delay;
     const osc = this.ctx.createOscillator();
     const gain = this.ctx.createGain();
     osc.type = type;
@@ -68,9 +69,14 @@ export class SoundBank {
   whiff() { this.noise(0.06, 0.12, 3000); }
   jump() { this.tone(280, 0.12, 'sine', 0.18, 520); }
   dash() { this.noise(0.1, 0.2, 4200); }
-  superReady() { this.tone(660, 0.1, 'sine', 0.2, 990); this.tone(990, 0.14, 'sine', 0.18, 1320); }
+  rain() { this.noise(0.3, 0.05, 6000); }
+  superReady() { this.tone(660, 0.1, 'sine', 0.2, 990); this.tone(990, 0.14, 'sine', 0.18, 1320, 0.09); }
   superFire() { this.noise(0.4, 0.6, 900); this.tone(90, 0.4, 'sawtooth', 0.3, 40); }
   ko() { this.tone(70, 0.7, 'sawtooth', 0.35, 30); this.noise(0.5, 0.5, 700); }
-  roundStart() { this.tone(440, 0.09, 'square', 0.2); this.tone(660, 0.16, 'square', 0.22); }
-  win() { [523, 659, 784, 1046].forEach((f, i) => setTimeout(() => this.tone(f, 0.18, 'triangle', 0.25), i * 110)); }
+  roundStart() { this.tone(440, 0.09, 'square', 0.2); this.tone(660, 0.16, 'square', 0.22, null, 0.09); }
+  /** The announcer's two-note shout under a callout ribbon. */
+  callout() { this.tone(587, 0.08, 'square', 0.18); this.tone(880, 0.12, 'square', 0.2, null, 0.07); }
+  menuMove() { this.tone(392, 0.05, 'square', 0.12); }
+  menuLock() { this.tone(523, 0.07, 'square', 0.16); this.tone(784, 0.1, 'square', 0.16, null, 0.06); }
+  win() { [523, 659, 784, 1046].forEach((f, i) => this.tone(f, 0.18, 'triangle', 0.25, null, i * 0.11)); }
 }

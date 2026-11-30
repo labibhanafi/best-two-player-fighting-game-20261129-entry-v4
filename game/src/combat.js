@@ -1,37 +1,133 @@
-// Ember Clash II — the match. One job: resolve hits between the two
-// fighters, run the round clock, the best-of-3, hitstop, slow-mo KO and the
-// particles/sparks the render layer draws.
+// Ember Clash III — the match. One job: resolve hits between the two
+// fighters, run the round clock and the best-of-3, hitstop, slow-mo KO,
+// the particle field (sparks, dust, super auras), the announcer callouts
+// and the per-fighter statistics the winner screen shows.
 import {
-  COMBO_WINDOW_SECONDS, FIGHTERS, GROUND_Y, MAX_HEALTH, MAX_METER,
-  MOVES, ROUND_TIME_SECONDS, ROUNDS_TO_WIN, STEP, VIEW_WIDTH,
+  CALLOUTS, COMBO_WINDOW_SECONDS, FIGHTERS, MOVES, ROUND_TIME_SECONDS,
+  ROUNDS_TO_WIN, STAGES, STEP, VIEW_WIDTH,
 } from './config.js';
 import { FIGHTER_STATES, Fighter } from './fighter.js';
 
 export const MATCH_PHASES = {
-  TITLE: 'title', INTRO: 'intro', FIGHT: 'fight', ROUND_END: 'round_end', MATCH_END: 'match_end',
+  INTRO: 'intro', FIGHT: 'fight', ROUND_END: 'round_end', MATCH_END: 'match_end',
 };
 
 function boxesOverlap(a, b) {
   return a.x < b.x + b.width && a.x + a.width > b.x && a.y < b.y + b.height && a.y + a.height > b.y;
 }
 
-export class Spark {
-  constructor(x, y, color, count, speed) {
+export class Match {
+  constructor(options = {}) {
+    this.p1Id = options.p1Id ?? 'kora';
+    this.p2Id = options.p2Id ?? 'sable';
+    this.stage = STAGES[options.stageId ?? 'forge'];
+    this.mode = options.mode ?? 'versus'; // 'versus' | 'cpu' | 'demo'
+    this.levelId = options.levelId ?? 'fighter'; // CPU difficulty, for the HUD chip
+    this.p1 = new Fighter(this.p1Id, 380, true);
+    this.p2 = new Fighter(this.p2Id, VIEW_WIDTH - 380 - FIGHTERS[this.p2Id].width, false);
+    this.phase = MATCH_PHASES.INTRO;
+    this.phaseTime = 0;
+    this.round = 1;
+    this.timer = ROUND_TIME_SECONDS;
+    this.hitstopFrames = 0;
+    this.slowMoFrames = 0;
+    this.shakeFrames = 0;
+    this.shakePower = 0;
     this.particles = [];
+    this.ambient = [];
+    this.popups = [];
+    this.callout = null;
+    this.winner = null;
+    this.roundWinner = null;
+    this.paused = false;
+    this.announce = '';
+    this.announceSub = '';
+    this.elapsed = 0;
+    this.lastHitAt = -10;
+    this.roundFirstHitDone = false;
+    this.dangerCalled = { p1: false, p2: false };
+    this.comebackCalled = false;
+    this.supersSeen = [0, 0];
+    this.seedAmbient();
+  }
+
+  seedAmbient() {
+    this.ambient = [];
+    if (this.stage.ambient === 'rain') {
+      for (let i = 0; i < 78; i += 1) {
+        this.ambient.push({
+          kind: 'rain',
+          x: Math.random() * (VIEW_WIDTH + 200) - 100,
+          y: Math.random() * 620,
+          speed: 620 + Math.random() * 260,
+          len: 14 + Math.random() * 16,
+        });
+      }
+    } else {
+      for (let i = 0; i < 46; i += 1) {
+        this.ambient.push({
+          kind: 'ember',
+          x: Math.random() * VIEW_WIDTH, y: Math.random() * 560,
+          vy: -(12 + Math.random() * 30), sway: Math.random() * Math.PI * 2,
+          size: 1 + Math.random() * 2.4, alpha: 0.25 + Math.random() * 0.5,
+        });
+      }
+    }
+  }
+
+  startMatch() {
+    this.p1.roundsWon = 0;
+    this.p2.roundsWon = 0;
+    this.p1.resetStats();
+    this.p2.resetStats();
+    this.round = 1;
+    this.winner = null;
+    this.supersSeen = [0, 0];
+    this.startRound();
+  }
+
+  startRound() {
+    this.p1.resetForRound(380, true);
+    this.p2.resetForRound(VIEW_WIDTH - 380 - this.p2.width, false);
+    this.timer = ROUND_TIME_SECONDS;
+    this.phase = MATCH_PHASES.INTRO;
+    this.phaseTime = 0;
+    this.hitstopFrames = 0;
+    this.slowMoFrames = 0;
+    this.shakeFrames = 0;
+    this.particles = [];
+    this.popups = [];
+    this.callout = null;
+    this.roundWinner = null;
+    this.roundFirstHitDone = false;
+    this.dangerCalled = { p1: false, p2: false };
+    this.comebackCalled = false;
+    this.announce = this.round >= 3 ? 'FINAL ROUND' : `ROUND ${this.round}`;
+    this.announceSub = `${this.p1.def.name}  vs  ${this.p2.def.name}`;
+    if (this.round >= 3) this.showCallout(CALLOUTS.finalRound, 1.4);
+  }
+
+  showCallout(callout, seconds = 1.1) {
+    this.callout = { title: callout.title, sub: callout.sub, life: seconds, maxLife: seconds };
+  }
+
+  /** A burst of loose particles: sparks on a hit, dust on a dash or landing,
+   * a coloured aura while a super burns. Rendered by kind. */
+  burst(x, y, color, count, speed, kind = 'spark') {
     for (let i = 0; i < count; i += 1) {
       const angle = Math.random() * Math.PI * 2;
       const v = speed * (0.4 + Math.random() * 0.8);
       const p = {
-        x, y,
+        kind, x, y,
         vx: Math.cos(angle) * v,
-        vy: Math.sin(angle) * v - 60,
+        vy: Math.sin(angle) * v - (kind === 'dust' ? 20 : 60),
         life: 0.25 + Math.random() * 0.3,
         maxLife: 0.55,
         size: 2 + Math.random() * 4,
         color,
       };
-      // Pre-scatter: the burst is already open when the frame is drawn,
-      // so a frozen screenshot shows a spark, not a single dot.
+      // Pre-scatter: the burst is already open when the frame is drawn, so
+      // a frozen screenshot shows a burst, not a single dot.
       const age = Math.random() * 0.16;
       p.x += p.vx * age;
       p.y += p.vy * age;
@@ -40,65 +136,9 @@ export class Spark {
       this.particles.push(p);
     }
   }
-}
-
-export class Match {
-  constructor() {
-    this.p1 = new Fighter('kora', 380, true);
-    this.p2 = new Fighter('sable', 1280 - 380 - FIGHTERS.sable.width, false);
-    this.phase = MATCH_PHASES.TITLE;
-    this.phaseTime = 0;
-    this.round = 1;
-    this.timer = ROUND_TIME_SECONDS;
-    this.hitstopFrames = 0;
-    this.slowMoFrames = 0;
-    this.shakeFrames = 0;
-    this.shakePower = 0;
-    this.sparks = [];
-    this.embers = [];
-    this.winner = null;
-    this.roundWinner = null;
-    this.paused = false;
-    this.announce = '';
-    this.announceSub = '';
-    this.comboPopups = [];
-    this.lastHitAt = 0;
-    this.elapsed = 0;
-    for (let i = 0; i < 46; i += 1) {
-      this.embers.push({
-        x: Math.random() * VIEW_WIDTH, y: Math.random() * 560,
-        vy: -(12 + Math.random() * 30), sway: Math.random() * Math.PI * 2,
-        size: 1 + Math.random() * 2.4, alpha: 0.25 + Math.random() * 0.5,
-      });
-    }
-  }
-
-  startMatch() {
-    this.p1.roundsWon = 0;
-    this.p2.roundsWon = 0;
-    this.round = 1;
-    this.winner = null;
-    this.startRound();
-  }
-
-  startRound() {
-    this.p1.reset(380, true);
-    this.p2.reset(1280 - 380 - FIGHTERS.sable.width, false);
-    this.timer = ROUND_TIME_SECONDS;
-    this.phase = MATCH_PHASES.INTRO;
-    this.phaseTime = 0;
-    this.hitstopFrames = 0;
-    this.slowMoFrames = 0;
-    this.shakeFrames = 0;
-    this.sparks = [];
-    this.comboPopups = [];
-    this.roundWinner = null;
-    this.announce = `ROUND ${this.round}`;
-    this.announceSub = `${this.p1.def.name}  vs  ${this.p2.def.name}`;
-  }
 
   /** Block check: holding away, or crouching against a low; overhead beats a crouch block. */
-  isBlocked(attacker, defender, moveName) {
+  isBlocked(defender, moveName) {
     if (!defender.isBlocking || !defender.onGround) return false;
     const m = MOVES[moveName];
     const crouching = defender.state === FIGHTER_STATES.CROUCH || defender.state === FIGHTER_STATES.BLOCK;
@@ -112,40 +152,82 @@ export class Match {
       if (attacker.hasHitThisSwing) continue;
       const hitbox = attacker.activeHitbox();
       if (!hitbox) continue;
-      const body = defender.bodyBox();
-      if (!boxesOverlap(hitbox, body)) continue;
+      if (!boxesOverlap(hitbox, defender.bodyBox())) continue;
       attacker.hasHitThisSwing = true;
       const moveName = hitbox.move;
       const move = MOVES[moveName];
-      const blocked = this.isBlocked(attacker, defender, moveName);
+      const blocked = this.isBlocked(defender, moveName);
       const result = defender.takeHit(moveName, blocked);
       attacker.addMeter(move.meterGain);
-      // Combo tracking on the attacker.
-      if (!blocked) {
-        attacker.combo = this.elapsed - this.lastHitAt < COMBO_WINDOW_SECONDS ? attacker.combo + 1 : 1;
-        attacker.comboTimer = COMBO_WINDOW_SECONDS;
-        this.lastHitAt = this.elapsed;
-        if (attacker.combo >= 2) {
-          this.comboPopups.push({
-            text: `${attacker.combo} HITS!`, x: defender.centerX, y: defender.bodyBox().y - 30,
-            life: 0.9, color: attacker.def.glow,
-          });
-        }
-      }
-      // Contact point for the spark, at the edge of the defender's body.
-      const contactX = attacker.facingRight ? defender.bodyBox().x : defender.bodyBox().x + defender.bodyBox().width;
+      this.registerHit(attacker, defender, moveName, result);
+      // Contact point for the burst, at the edge of the defender's body.
+      const body = defender.bodyBox();
+      const contactX = attacker.facingRight ? body.x : body.x + body.width;
       const contactY = hitbox.y + hitbox.height / 2;
-      const sparkColor = blocked ? '#9fd8ff' : (moveName === 'super' ? attacker.def.superColor : '#ffd23f');
-      this.sparks.push(new Spark(contactX, contactY, sparkColor, blocked ? 10 : 18, blocked ? 220 : 420));
+      const color = blocked ? '#9fd8ff' : (moveName === 'super' ? attacker.def.superColor : '#ffd23f');
+      this.burst(contactX, contactY, color, blocked ? 10 : 18, blocked ? 220 : 420);
       this.hitstopFrames = Math.max(this.hitstopFrames, move.hitstop);
       if (moveName === 'heavy' || moveName === 'super') {
         this.shakeFrames = moveName === 'super' ? 14 : 7;
         this.shakePower = moveName === 'super' ? 12 : 6;
       }
-      // Knockback shove.
       const dir = attacker.facingRight ? 1 : -1;
       defender.x += dir * move.knockback * 0.16;
       if (defender.health <= 0) this.endRound(attacker, defender);
+    }
+  }
+
+  /** Book-keeping for one landed (or blocked) hit: stats, combo, popups,
+   * and the announcer's first-strike / danger / comeback callouts. */
+  registerHit(attacker, defender, moveName, result) {
+    if (result.blocked) {
+      defender.stats.blocked += 1;
+      return;
+    }
+    attacker.stats.hits += 1;
+    attacker.stats.damageDealt += result.damage;
+    if (this.elapsed - this.lastHitAt < COMBO_WINDOW_SECONDS) attacker.combo += 1;
+    else attacker.combo = 1;
+    attacker.comboTimer = COMBO_WINDOW_SECONDS;
+    this.lastHitAt = this.elapsed;
+    attacker.noteCombo(attacker.combo);
+    if (attacker.combo >= 2) {
+      this.popups.push({
+        text: `${attacker.combo} HITS!`, x: defender.centerX, y: defender.bodyBox().y - 30,
+        life: 0.9, maxLife: 0.9, color: attacker.def.glow, size: 30,
+      });
+    }
+    if (result.damage >= 9) {
+      this.popups.push({
+        text: `-${result.damage}`, x: defender.centerX, y: defender.bodyBox().y - 64,
+        life: 0.7, maxLife: 0.7, color: '#ffffff', size: 22,
+      });
+    }
+    if (!this.roundFirstHitDone) {
+      this.roundFirstHitDone = true;
+      this.showCallout(CALLOUTS.firstStrike, 0.9);
+    }
+    const key = defender === this.p1 ? 'p1' : 'p2';
+    if (!this.dangerCalled[key] && defender.healthFraction <= 0.25 && defender.health > 0) {
+      this.dangerCalled[key] = true;
+      this.showCallout(CALLOUTS.danger, 1.0);
+    }
+    const attackerWasDown = attacker === this.p1 ? this.dangerCalled.p1 : this.dangerCalled.p2;
+    if (!this.comebackCalled && attackerWasDown && attacker.health > defender.health) {
+      this.comebackCalled = true;
+      this.showCallout(CALLOUTS.comeback, 1.2);
+    }
+  }
+
+  watchSuperCallouts() {
+    const fighters = [this.p1, this.p2];
+    for (let i = 0; i < 2; i += 1) {
+      if (fighters[i].stats.supersFired > this.supersSeen[i]) {
+        this.supersSeen[i] = fighters[i].stats.supersFired;
+        const f = fighters[i];
+        this.showCallout({ title: `${f.def.superName}!`, sub: `${f.def.name} burns the full meter` }, 1.0);
+        this.burst(f.centerX, 480, f.def.superColor, 30, 380, 'aura');
+      }
     }
   }
 
@@ -165,7 +247,7 @@ export class Match {
       this.winner = winner;
       this.phase = MATCH_PHASES.MATCH_END;
       this.announce = `${winner.def.name} WINS!`;
-      this.announceSub = `${winner.def.title} takes the Twin Forge`;
+      this.announceSub = `${winner.def.title} takes the stage`;
       winner.state = FIGHTER_STATES.WIN;
     }
   }
@@ -187,40 +269,58 @@ export class Match {
     this.announce = 'TIME UP';
   }
 
-  /** One fixed step: input, fighters, hits, clock, particles. */
-  step(input1, input2) {
-    this.elapsed += STEP;
-    // Ambient embers always drift.
-    for (const ember of this.embers) {
-      ember.y += ember.vy * STEP;
-      ember.sway += STEP * 2;
-      ember.x += Math.sin(ember.sway) * 14 * STEP;
-      if (ember.y < -6) {
-        ember.y = 560 + Math.random() * 40;
-        ember.x = Math.random() * VIEW_WIDTH;
-      }
-    }
-    for (const spark of this.sparks) {
-      for (const p of spark.particles) {
-        p.life -= STEP;
-        p.x += p.vx * STEP;
+  stepAmbient() {
+    for (const p of this.ambient) {
+      if (p.kind === 'rain') {
+        p.y += p.speed * STEP;
+        p.x -= p.speed * 0.18 * STEP;
+        if (p.y > 640) {
+          p.y = -20;
+          p.x = Math.random() * (VIEW_WIDTH + 200) - 100;
+        }
+      } else {
         p.y += p.vy * STEP;
-        p.vy += 500 * STEP;
+        p.sway += STEP * 2;
+        p.x += Math.sin(p.sway) * 14 * STEP;
+        if (p.y < -6) {
+          p.y = 560 + Math.random() * 40;
+          p.x = Math.random() * VIEW_WIDTH;
+        }
       }
-      spark.particles = spark.particles.filter((p) => p.life > 0);
     }
-    this.sparks = this.sparks.filter((s) => s.particles.length > 0);
-    for (const popup of this.comboPopups) popup.life -= STEP;
-    this.comboPopups = this.comboPopups.filter((p) => p.life > 0);
+  }
+
+  stepParticles() {
+    for (const p of this.particles) {
+      p.life -= STEP;
+      p.x += p.vx * STEP;
+      p.y += p.vy * STEP;
+      p.vy += (p.kind === 'dust' ? 60 : 500) * STEP;
+    }
+    this.particles = this.particles.filter((p) => p.life > 0);
+    for (const popup of this.popups) {
+      popup.life -= STEP;
+      popup.y -= 26 * STEP;
+    }
+    this.popups = this.popups.filter((p) => p.life > 0);
+    if (this.callout) {
+      this.callout.life -= STEP;
+      if (this.callout.life <= 0) this.callout = null;
+    }
     if (this.shakeFrames > 0) this.shakeFrames -= 1;
     if (this.slowMoFrames > 0) this.slowMoFrames -= 1;
+  }
 
-    if (this.phase === MATCH_PHASES.TITLE) return;
+  /** One fixed step: fighters, hits, clock, particles, phases. */
+  step(input1, input2) {
+    this.elapsed += STEP;
+    this.stepAmbient();
+    this.stepParticles();
+
     this.phaseTime += STEP;
-
     if (this.phase === MATCH_PHASES.INTRO) {
       if (this.phaseTime < 0.9) {
-        this.announce = `ROUND ${this.round}`;
+        this.announce = this.round >= 3 ? 'FINAL ROUND' : `ROUND ${this.round}`;
         this.announceSub = `${this.p1.def.name}  vs  ${this.p2.def.name}`;
       } else if (this.phaseTime < 1.5) {
         this.announce = 'FIGHT!';
@@ -235,11 +335,13 @@ export class Match {
 
     if (this.phase === MATCH_PHASES.ROUND_END) {
       if (this.phaseTime > 2.4) {
-        if (this.roundWinner === null) {
-          this.startRound();
-        } else if (this.winner) {
-          this.phase = MATCH_PHASES.MATCH_END;
-          this.phaseTime = 0;
+        if (this.roundWinner === null || this.winner) {
+          if (this.winner) {
+            this.phase = MATCH_PHASES.MATCH_END;
+            this.phaseTime = 0;
+          } else {
+            this.startRound();
+          }
         } else {
           this.round += 1;
           this.startRound();
@@ -254,10 +356,18 @@ export class Match {
       this.hitstopFrames -= 1;
       return;
     }
-    const timeScale = this.slowMoFrames > 0 ? 0.35 : 1;
-    const dt = STEP * timeScale;
+    const dt = STEP * (this.slowMoFrames > 0 ? 0.35 : 1);
+    const before = [this.p1.dashFrames, this.p2.dashFrames];
     this.p1.step(input1, this.p2, dt);
     this.p2.step(input2, this.p1, dt);
+    // A dash that just started kicks up dust at the fighter's feet.
+    const fighters = [this.p1, this.p2];
+    for (let i = 0; i < 2; i += 1) {
+      if (before[i] === 0 && fighters[i].dashFrames > 0) {
+        this.burst(fighters[i].centerX, 616, '#cbb59a', 7, 130, 'dust');
+      }
+    }
+    this.watchSuperCallouts();
     this.resolveHits();
     this.timer -= dt;
     if (this.timer <= 0) {

@@ -1,8 +1,8 @@
-// Ember Clash II — the hand-in program (Node 22, standard library only).
+// Ember Clash III — the hand-in program (Node 22, standard library only).
 // It copies game/ and screenshots/ from beside this file to /output and
-// writes /output/dossier.json with the vendored make.fun library, exactly as
-// the kit's starter does. Outside the grader, MAKEFUN_OUTPUT_DIR stands in
-// for /output:  mkdir -p out && MAKEFUN_OUTPUT_DIR=out node main.ts
+// writes /output/dossier.json with the vendored make.fun library, exactly
+// as the kit's starter does. Outside the grader, MAKEFUN_OUTPUT_DIR stands
+// in for /output:  mkdir -p out && MAKEFUN_OUTPUT_DIR=out node main.ts
 import { cpSync, existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -11,6 +11,8 @@ import { buildDossier, DossierError, type DossierCaps } from './vendor/makefun-g
 const here = fileURLToPath(new URL('.', import.meta.url));
 const out = process.env.MAKEFUN_OUTPUT_DIR ?? '/output';
 
+// The whole game ships: every file under game/ (the page, eleven source
+// modules, no assets — all art and sound are drawn and synthesized live).
 mkdirSync(out, { recursive: true });
 cpSync(join(here, 'game'), join(out, 'game'), { recursive: true });
 mkdirSync(join(out, 'screenshots'), { recursive: true });
