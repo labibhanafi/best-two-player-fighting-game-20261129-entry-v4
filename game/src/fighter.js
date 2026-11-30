@@ -1,19 +1,22 @@
-// Ember Clash III — one fighter. One job: the state machine (idle, walk,
-// jump, crouch, attack, block, hit, knocked down, KO) and the attack hitbox
-// it puts out, from the move table in config.js. Also keeps the fighter's
-// match statistics (hits, damage, best combo) for the winner screen.
+// Ember Clash IV — one fighter. One job: the state machine (idle, walk,
+// jump, crouch, attack, block, hit, knocked down, KO, parry, stagger) and
+// the attack hitbox it puts out, from the move table in config.js. Also
+// keeps the fighter's match statistics (hits, damage, best combo, parries,
+// throws, best juggle) for the winner screen and the podium.
 import {
-  FIGHTERS, GRAVITY, GROUND_Y, MAX_HEALTH, MAX_METER, MOVES, VIEW_WIDTH,
+  FIGHTERS, GRAVITY, GROUND_Y, MAX_HEALTH, MAX_METER, MOVES,
+  PARRY_STAGGER_FRAMES, PARRY_WINDOW_FRAMES, VIEW_WIDTH,
 } from './config.js';
 
 export const FIGHTER_STATES = {
   IDLE: 'idle', WALK: 'walk', JUMP: 'jump', CROUCH: 'crouch',
   ATTACK: 'attack', BLOCK: 'block', HIT: 'hit', DOWN: 'down', KO: 'ko', WIN: 'win',
+  PARRY: 'parry', STAGGER: 'stagger',
 };
 
 // Frames of hit-stun per move that lands, before the defender can act again.
-const HIT_STUN_FRAMES = { jab: 10, heavy: 16, low: 20, overhead: 16, super: 26 };
-const BLOCK_STUN_FRAMES = { jab: 5, heavy: 9, low: 10, overhead: 9, super: 14 };
+const HIT_STUN_FRAMES = { jab: 10, heavy: 16, low: 20, overhead: 16, super: 26, throw: 22 };
+const BLOCK_STUN_FRAMES = { jab: 5, heavy: 9, low: 10, overhead: 9, super: 14, throw: 0 };
 const STAGE_MIN_X = 24;
 
 export class Fighter {
@@ -43,7 +46,14 @@ export class Fighter {
     this.walkAnim = 0;
     this.flinchFrames = 0;
     this.isBlocking = false;
-    this.stats = { hits: 0, blocked: 0, damageDealt: 0, bestCombo: 0, supersFired: 0 };
+    this.parryFrames = 0;
+    this.staggerFrames = 0;
+    this.juggleCount = 0;
+    this.juggleLeft = 0;
+    this.stats = {
+      hits: 0, blocked: 0, damageDealt: 0, bestCombo: 0, supersFired: 0,
+      parries: 0, throws: 0, juggleBest: 0,
+    };
   }
 
   get width() { return this.def.width; }
@@ -52,7 +62,8 @@ export class Fighter {
   get centerX() { return this.x + this.width / 2; }
   get busy() {
     return this.state === FIGHTER_STATES.ATTACK || this.state === FIGHTER_STATES.HIT
-      || this.state === FIGHTER_STATES.DOWN || this.state === FIGHTER_STATES.KO;
+      || this.state === FIGHTER_STATES.DOWN || this.state === FIGHTER_STATES.KO
+      || this.state === FIGHTER_STATES.PARRY || this.state === FIGHTER_STATES.STAGGER;
   }
   get healthFraction() { return this.health / this.maxHealth; }
 
@@ -75,10 +86,17 @@ export class Fighter {
     this.comboTimer = 0;
     this.flinchFrames = 0;
     this.isBlocking = false;
+    this.parryFrames = 0;
+    this.staggerFrames = 0;
+    this.juggleCount = 0;
+    this.juggleLeft = 0;
   }
 
   resetStats() {
-    this.stats = { hits: 0, blocked: 0, damageDealt: 0, bestCombo: 0, supersFired: 0 };
+    this.stats = {
+      hits: 0, blocked: 0, damageDealt: 0, bestCombo: 0, supersFired: 0,
+      parries: 0, throws: 0, juggleBest: 0,
+    };
   }
 
   /** Start an attack if the fighter can act; returns the move or null. */
@@ -98,6 +116,27 @@ export class Fighter {
     this.stateFrames = 0;
     this.attackAnim = 0;
     return move;
+  }
+
+  /** Open a timed parry: 8 frames in which a mid/high swing is caught and
+   * the attacker staggers. Throws and lows beat it, so it is a read, not
+   * a wall. Returns true when the parry opened. */
+  tryParry() {
+    if (this.busy || !this.onGround) return false;
+    this.state = FIGHTER_STATES.PARRY;
+    this.stateFrames = 0;
+    this.parryFrames = PARRY_WINDOW_FRAMES;
+    this.currentMove = null;
+    return true;
+  }
+
+  /** A parried attacker staggers: open for a punish and for juggles. */
+  enterStagger() {
+    this.state = FIGHTER_STATES.STAGGER;
+    this.stateFrames = 0;
+    this.staggerFrames = PARRY_STAGGER_FRAMES;
+    this.currentMove = null;
+    this.hitStunLeft = 0;
   }
 
   totalMoveFrames(moveName) {
@@ -131,8 +170,10 @@ export class Fighter {
     return { x: this.x, y: GROUND_Y - h, width: this.width, height: h };
   }
 
-  /** Take a hit (or a blocked hit) and report what happened. */
-  takeHit(moveName, blocked) {
+  /** Take a hit (or a blocked hit) and report what happened. A staggered
+   * fighter juggles: the hit lands, never knocks down, and keeps the
+   * combo alive while they hang in the air. */
+  takeHit(moveName, blocked, extra = {}) {
     const m = MOVES[moveName];
     if (blocked) {
       const chip = Math.max(1, Math.round(m.damage * 0.12));
@@ -141,19 +182,30 @@ export class Fighter {
       this.stateFrames = 0;
       this.hitStunLeft = BLOCK_STUN_FRAMES[moveName];
       this.addMeter(4);
-      return { damage: chip, blocked: true, knockdown: false };
+      return { damage: chip, blocked: true, knockdown: false, juggle: false };
     }
-    const damage = Math.max(1, Math.round(m.damage * this.def.damageScale));
+    const scale = moveName === 'throw' ? (extra.throwScale ?? 1) : this.def.damageScale;
+    const damage = Math.max(1, Math.round(m.damage * scale));
     this.health = Math.max(0, this.health - damage);
     this.addMeter(5);
     this.flinchFrames = 6;
+    if (this.state === FIGHTER_STATES.STAGGER || this.juggleLeft > 0) {
+      // Juggled: stay up, longer stun, the combo keeps counting. The
+      // window refreshes on every juggle hit, so a chain can run.
+      this.state = FIGHTER_STATES.HIT;
+      this.stateFrames = 0;
+      this.hitStunLeft = HIT_STUN_FRAMES[moveName] + 8;
+      this.juggleLeft = 28;
+      this.currentMove = null;
+      return { damage, blocked: false, knockdown: false, juggle: true };
+    }
     this.state = this.health <= 0
       ? FIGHTER_STATES.KO
       : (m.knockdown ? FIGHTER_STATES.DOWN : FIGHTER_STATES.HIT);
     this.stateFrames = 0;
     this.hitStunLeft = HIT_STUN_FRAMES[moveName];
     this.currentMove = null;
-    return { damage, blocked: false, knockdown: Boolean(m.knockdown) };
+    return { damage, blocked: false, knockdown: Boolean(m.knockdown), juggle: false };
   }
 
   addMeter(amount) {
@@ -162,6 +214,10 @@ export class Fighter {
 
   noteCombo(count) {
     if (count > this.stats.bestCombo) this.stats.bestCombo = count;
+  }
+
+  noteJuggle(count) {
+    if (count > this.stats.juggleBest) this.stats.juggleBest = count;
   }
 
   startDash(direction) {
@@ -179,13 +235,30 @@ export class Fighter {
       this.comboTimer -= dt;
       if (this.comboTimer <= 0) this.combo = 0;
     }
+    if (this.juggleLeft > 0) this.juggleLeft -= 1;
 
     if (this.state === FIGHTER_STATES.KO || this.state === FIGHTER_STATES.WIN) {
       this.vx = 0;
       return;
     }
 
-    if (this.state === FIGHTER_STATES.HIT || this.state === FIGHTER_STATES.BLOCK
+    if (this.state === FIGHTER_STATES.PARRY) {
+      // The parry window ticks down; when it closes, stand again.
+      this.parryFrames -= 1;
+      if (this.parryFrames <= 0) {
+        this.state = FIGHTER_STATES.IDLE;
+        this.stateFrames = 0;
+      }
+      this.vx = 0;
+    } else if (this.state === FIGHTER_STATES.STAGGER) {
+      // Staggered: swaying, open — count down, then recover.
+      this.staggerFrames -= 1;
+      if (this.staggerFrames <= 0) {
+        this.state = FIGHTER_STATES.IDLE;
+        this.stateFrames = 0;
+      }
+      this.vx *= 0.92;
+    } else if (this.state === FIGHTER_STATES.HIT || this.state === FIGHTER_STATES.BLOCK
       || this.state === FIGHTER_STATES.DOWN) {
       // Stunned or down: count down, slide to a stop, then stand again.
       this.hitStunLeft -= 1;
@@ -245,7 +318,9 @@ export class Fighter {
       this.state = FIGHTER_STATES.JUMP;
       return;
     }
-    if (input.pressed.jab) this.tryAttack('jab');
+    if (input.pressed.parry) this.tryParry();
+    else if (input.pressed.throw) this.tryAttack('throw');
+    else if (input.pressed.jab) this.tryAttack('jab');
     else if (input.pressed.heavy) this.tryAttack('heavy');
     else if (input.pressed.low) this.tryAttack('low');
     else if (input.pressed.overhead) this.tryAttack('overhead');

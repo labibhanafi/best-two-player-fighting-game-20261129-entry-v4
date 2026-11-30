@@ -1,4 +1,4 @@
-// Ember Clash III — a tiny static server for game/ (Node 22, standard
+// Ember Clash IV — a tiny static server for game/ (Node 22, standard
 // library only), so the entry can be played locally without a build step:
 // `node serve.ts` serves game/ on http://localhost:8080. Development
 // convenience, not a web server.

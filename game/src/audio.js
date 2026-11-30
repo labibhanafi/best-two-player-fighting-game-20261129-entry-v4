@@ -66,6 +66,8 @@ export class SoundBank {
   hit() { this.noise(0.09, 0.5, 2400); this.tone(180, 0.08, 'square', 0.22, 70); }
   heavyHit() { this.noise(0.16, 0.65, 1600); this.tone(120, 0.16, 'square', 0.3, 45); }
   block() { this.tone(520, 0.07, 'triangle', 0.25, 340); this.noise(0.05, 0.2, 5000); }
+  parry() { this.tone(880, 0.06, 'triangle', 0.3, 1760); this.tone(1320, 0.1, 'sine', 0.2, 1980, 0.05); this.noise(0.05, 0.15, 6000); }
+  throw_() { this.noise(0.18, 0.55, 1200); this.tone(140, 0.18, 'sawtooth', 0.3, 50); }
   whiff() { this.noise(0.06, 0.12, 3000); }
   jump() { this.tone(280, 0.12, 'sine', 0.18, 520); }
   dash() { this.noise(0.1, 0.2, 4200); }

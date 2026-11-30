@@ -5,14 +5,17 @@
 export const P1_KEYS = {
   left: 'KeyA', right: 'KeyD', jump: 'KeyW', crouch: 'KeyS',
   jab: 'KeyF', heavy: 'KeyG', low: 'KeyV', overhead: 'KeyB', super: 'KeyH',
+  parry: 'KeyT', throw: 'KeyC',
 };
 export const P2_KEYS = {
   left: 'ArrowLeft', right: 'ArrowRight', jump: 'ArrowUp', crouch: 'ArrowDown',
   jab: 'KeyK', heavy: 'KeyL', low: 'Comma', overhead: 'Period', super: 'Slash',
+  parry: 'Semicolon', throw: 'Quote',
 };
 const DASH_WINDOW_SECONDS = 0.28;
 const BUTTON_NAMES = [
   'left', 'right', 'jump', 'crouch', 'jab', 'heavy', 'low', 'overhead', 'super',
+  'parry', 'throw',
 ];
 
 export function emptyButtons() {

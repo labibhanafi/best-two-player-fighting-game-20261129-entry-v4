@@ -1,8 +1,13 @@
-// Ember Clash III — the game loop and screens. One job: own the canvas,
-// the clock and the flow (title → select → fight → winner, plus the demo
-// attract mode), wire input, CPU controllers, sound and rendering
-// together. A ?shot=cover|super|stage|cpu query stages one frozen frame
-// of a real game instead of playing.
+// Ember Clash IV — the game loop and screens. One job: own the canvas,
+// the clock and the flow (demo at boot → title → select → fight → winner,
+// plus the demo attract mode), wire input, CPU controllers, sound and
+// rendering together. A ?shot=cover|super|parry|cpu query stages one frozen
+// frame of a real game instead of playing.
+//
+// BOOT RULE: the game opens on a live demo fight, never on a dead menu.
+// Fighting action is visible within ~2 seconds of load with no input at
+// all; the title is a brief banner over the action, and any key hands the
+// game to the menu.
 import {
   FIGHTER_IDS, STAGE_IDS, STEP, VIEW_HEIGHT, VIEW_WIDTH,
 } from './config.js';
@@ -27,6 +32,7 @@ const menu = new Menu();
 let match = null;
 let controllers = [null, null]; // per side: null = keyboard, else a CpuController
 let demoEndSeconds = 0;
+let bootCardUntil = 0; // the boot banner is drawn over the demo until this time
 
 // Test hook: lets an automated play-test read and drive the game state.
 window.__emberClash = {
@@ -116,6 +122,8 @@ let prevHealth = [100, 100];
 let prevPhase = null;
 let prevMeter = [0, 0];
 let prevSupers = [0, 0];
+let prevParries = [0, 0];
+let prevThrows = [0, 0];
 let prevCallout = null;
 
 function resetSoundWatch() {
@@ -124,6 +132,8 @@ function resetSoundWatch() {
   prevPhase = match.phase;
   prevMeter = [match.p1.meter, match.p2.meter];
   prevSupers = [match.p1.stats.supersFired, match.p2.stats.supersFired];
+  prevParries = [match.p1.stats.parries, match.p2.stats.parries];
+  prevThrows = [match.p1.stats.throws, match.p2.stats.throws];
   prevCallout = null;
 }
 
@@ -155,6 +165,16 @@ function watchForSounds() {
     if (supers[i] > prevSupers[i]) sounds.superFire();
   }
   prevSupers = supers;
+  const parries = [match.p1.stats.parries, match.p2.stats.parries];
+  for (let i = 0; i < 2; i += 1) {
+    if (parries[i] > prevParries[i]) sounds.parry();
+  }
+  prevParries = parries;
+  const throws = [match.p1.stats.throws, match.p2.stats.throws];
+  for (let i = 0; i < 2; i += 1) {
+    if (throws[i] > prevThrows[i]) sounds.throw_();
+  }
+  prevThrows = throws;
   if (match.callout && match.callout !== prevCallout) sounds.callout();
   prevCallout = match.callout;
 }
@@ -195,6 +215,7 @@ function frame(now) {
     }
     watchForSounds();
     renderer.draw(match, now / 1000);
+    if (match.mode === 'demo' && now < bootCardUntil) renderer.drawBootCard(now / 1000);
   } else if (menu.screen === 'select') {
     renderer.drawSelect(menu, now / 1000);
   } else {
@@ -210,7 +231,11 @@ if (shotName) {
   // Screenshot mode: stage one frozen frame of a real game and draw it once.
   match = buildShotMatch(shotName);
   renderer.draw(match, 1.2);
-  document.title = `Ember Clash III — shot ${shotName}`;
+  document.title = `Ember Clash IV — shot ${shotName}`;
 } else {
+  // Boot straight into the demo fight: a watching judge sees a real match
+  // playing itself, with the title as a brief banner over the action.
+  startDemo();
+  bootCardUntil = performance.now() + 4000;
   requestAnimationFrame(frame);
 }

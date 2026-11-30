@@ -1,9 +1,9 @@
-// Ember Clash III — staged screenshot scenes. One job: build a real match
+// Ember Clash IV — staged screenshot scenes. One job: build a real match
 // and drive it forward with scripted inputs, so each ?shot= frame is what
-// a short real game looks like. Scenes: cover (Ghor vs Zia trading blows
-// in the Twin Forge), super (Sable's Gale Cyclone in the Drowned Bell),
-// stage (a blocked heavy under the great bell), cpu (a finished VS CPU
-// match on the winner screen, statistics and all).
+// a short real game looks like. Scenes: cover (Rook vs Vex trading blows
+// on the Sky Docks), super (Vex's Siren Tempest in the Twin Forge),
+// parry (Rook parries Ghor's heavy — blue flash, staggered foe), cpu (a
+// finished VS CPU match on the podium winner screen, statistics and all).
 import { CALLOUTS, STEP } from './config.js';
 import { MATCH_PHASES, Match } from './combat.js';
 import { PlayerInput, P1_KEYS, P2_KEYS } from './input.js';
@@ -42,11 +42,11 @@ function freshFight(options) {
   return match;
 }
 
-// The cover: Ghor and Zia mid-exchange in the Twin Forge — a heavy landing
-// with a fat burst, a combo popup, both meters nearly full, and the
-// announcer's FIRST STRIKE ribbon still up.
+// The cover: Rook and Vex mid-exchange on the Sky Docks — a heavy landing
+// with a fat burst, a combo popup, both meters nearly full, airships and
+// the golden sun behind them, and the announcer's FIRST STRIKE ribbon.
 function stageCover() {
-  const match = freshFight({ p1Id: 'ghor', p2Id: 'zia', stageId: 'forge', mode: 'versus' });
+  const match = freshFight({ p1Id: 'rook', p2Id: 'vex', stageId: 'sky', mode: 'versus' });
   closeDistance(match);
   runScript(match, [
     [0.05, { jab: true }, {}],
@@ -61,8 +61,8 @@ function stageCover() {
   match.p1.tryAttack('heavy');
   match.p2.tryAttack('jab');
   match.burst((match.p1.centerX + match.p2.centerX) / 2, 500, '#ffd23f', 30, 480);
-  match.burst(match.p1.centerX - 30, 560, '#ff8a5c', 16, 300);
-  match.burst(match.p2.centerX + 24, 430, '#e3ccff', 16, 300);
+  match.burst(match.p1.centerX - 30, 560, '#ffe08a', 16, 300);
+  match.burst(match.p2.centerX + 24, 430, '#ffb3d9', 16, 300);
   match.popups.push({
     text: '2 HITS!', x: match.p2.centerX, y: match.p2.bodyBox().y - 30,
     life: 0.9, maxLife: 0.9, color: match.p1.def.glow, size: 30,
@@ -72,11 +72,11 @@ function stageCover() {
   return match;
 }
 
-// The super: Sable's Gale Cyclone a frame before it lands on Kora in the
+// The super: Vex's Siren Tempest a frame before it lands on Rook in the
 // Twin Forge — aura rings up around her, the super callout on the ribbon,
-// Kora still on her feet inside the blast radius.
+// Rook still on his feet inside the blast radius.
 function stageSuper() {
-  const match = freshFight({ p1Id: 'kora', p2Id: 'sable', stageId: 'forge', mode: 'versus' });
+  const match = freshFight({ p1Id: 'rook', p2Id: 'vex', stageId: 'forge', mode: 'versus' });
   closeDistance(match);
   match.p2.meter = 100;
   match.p1.meter = 42;
@@ -84,35 +84,38 @@ function stageSuper() {
     [0.05, {}, { super: true }],
     [0.1, {}, {}],
   ]);
-  match.burst(match.p2.centerX, 480, '#00e5ff', 20, 430, 'aura');
-  match.burst(match.p2.centerX - 24, 520, '#7ef0ff', 14, 360);
+  match.burst(match.p2.centerX, 480, '#ff7ac0', 20, 430, 'aura');
+  match.burst(match.p2.centerX - 24, 520, '#ffb3d9', 14, 360);
   return match;
 }
 
-// The stage: the Drowned Bell in play — Zia's guard catches Ghor's heavy,
-// blue block burst, the great bell and the moon windows behind them.
-function stageStage() {
-  const match = freshFight({ p1Id: 'zia', p2Id: 'ghor', stageId: 'bell', mode: 'versus' });
+// The parry: Rook times his guard against Ghor's heavy in the Twin Forge
+// — the heavy is caught, Ghor staggers with stars over his head, the blue
+// parry flash still hangs in the air and the PARRIED! ribbon is up. The
+// timing is the real one: Ghor's heavy starts, Rook's parry opens while
+// the swing is still winding up, and the engine does the rest.
+function stageParry() {
+  const match = freshFight({ p1Id: 'rook', p2Id: 'ghor', stageId: 'forge', mode: 'versus' });
+  closeDistance(match);
   runScript(match, [
-    [0.4, { right: true }, { left: true }],
-    [0.1, {}, {}],
     [0.05, {}, { heavy: true }],
-    [0.22, { crouch: true }, {}],
+    [0.1, { parry: true }, {}],
+    [0.25, {}, {}],
   ]);
-  match.p1.isBlocking = true;
-  match.p1.meter = 55;
-  match.p2.meter = 63;
-  match.burst(match.p1.centerX + 30, 500, '#9fd8ff', 14, 380);
-  match.hitstopFrames = 4;
+  match.p1.meter = 62;
+  match.p2.meter = 48;
+  match.burst(match.p1.centerX + 34, 500, '#9fd8ff', 18, 380);
+  match.burst(match.p1.centerX + 34, 500, '#ffffff', 10, 260);
+  match.hitstopFrames = 6;
   return match;
 }
 
-// The CPU scene: a whole VS CPU match played out — Ghor (scripted) walks
-// the idle Kora down while Kora fights back just enough to make the
-// statistics honest — ending on the winner screen.
+// The CPU scene: a whole VS CPU match played out — Vex (scripted) walks
+// the idle Rook down while Rook fights back just enough to make the
+// statistics honest — ending on the podium winner screen.
 function stageCpu() {
   const match = freshFight({
-    p1Id: 'ghor', p2Id: 'kora', stageId: 'forge', mode: 'cpu', levelId: 'champion',
+    p1Id: 'vex', p2Id: 'rook', stageId: 'sky', mode: 'cpu', levelId: 'champion',
   });
   const idle1 = new PlayerInput(P1_KEYS);
   const idle2 = new PlayerInput(P2_KEYS);
@@ -141,7 +144,7 @@ function stageCpu() {
   return match;
 }
 
-const SCENES = { cover: stageCover, super: stageSuper, stage: stageStage, cpu: stageCpu };
+const SCENES = { cover: stageCover, super: stageSuper, parry: stageParry, cpu: stageCpu };
 
 /** Build and stage the named scene's match, ready to render once. */
 export function buildShotMatch(name) {

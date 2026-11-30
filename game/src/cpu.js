@@ -1,9 +1,10 @@
-// Ember Clash III — the CPU brain. One job: turn a difficulty level and the
+// Ember Clash IV — the CPU brain. One job: turn a difficulty level and the
 // state of the fight into the same button shape a keyboard produces, so a
 // lone player (or the attract-mode demo) gets a real match. The CPU reads
-// the fight through a reaction delay, guards readable attacks, walks in
-// behind its aggression, strings combos as its skill allows, and burns its
-// super when the moment pays — RECRUIT fumbles, CHAMPION barely does.
+// the fight through a reaction delay, guards readable attacks, times parries
+// on attacks it can read, throws up close, juggles a staggered foe, strings
+// combos as its skill allows, and burns its super when the moment pays —
+// RECRUIT fumbles, CHAMPION barely does.
 import { CPU_LEVELS, MAX_METER, MOVES } from './config.js';
 import { FIGHTER_STATES } from './fighter.js';
 import { MATCH_PHASES } from './combat.js';
@@ -79,11 +80,51 @@ export class CpuController {
       }
     }
 
+    // Parry: a foe swing still winding up is a parry opening — catch it
+    // and the foe staggers. Lows and throws beat the parry, so only
+    // mid/high swings are worth the read.
+    if (foe.state === FIGHTER_STATES.ATTACK && foe.movePhase(foe.currentMove) === 'startup'
+      && MOVES[foe.currentMove].height !== 'low'
+      && distance < MOVES[foe.currentMove].reach * foe.def.reachScale + foe.width + 40
+      && Math.random() < level.parrySkill) {
+      this.plan = 'parry';
+      this.planFrames = 10;
+      return;
+    }
+
+    // Throw: up close, a grab beats a guard and a parry both — but never
+    // into a swing already out, or the grabber eats the hit.
+    if (distance <= this.strikeRange(me, foe, 'throw') + 8
+      && foe.state !== FIGHTER_STATES.ATTACK
+      && Math.random() < level.throwSkill) {
+      this.plan = 'throw';
+      this.planFrames = 4;
+      return;
+    }
+
     // A full meter at mid range is a super waiting to happen.
     if (me.meter >= MAX_METER && distance < this.strikeRange(me, foe, 'super')
       && Math.random() < level.superChance) {
       this.plan = 'super';
       this.planFrames = 4;
+      return;
+    }
+
+    // Punish a stagger: the foe hangs open after a parry — open with a
+    // heavy, then keep the juggle going while they are still airborne.
+    if (foe.state === FIGHTER_STATES.STAGGER && distance < myReach + 30) {
+      this.plan = 'punish';
+      this.comboLeft = Math.random() < level.juggleSkill ? 2 : 0;
+      this.planFrames = 6;
+      return;
+    }
+
+    // Juggle: the foe is still in the air from a launch — keep hitting
+    // instead of letting them land and recover.
+    if (foe.juggleLeft > 0 && distance <= this.strikeRange(me, foe, 'jab') + 10
+      && Math.random() < level.juggleSkill) {
+      this.plan = 'juggle';
+      this.planFrames = 5;
       return;
     }
 
@@ -175,6 +216,20 @@ export class CpuController {
         tap('heavy');
         this.plan = 'wait';
         break;
+      case 'parry':
+        tap('parry');
+        this.plan = 'wait';
+        break;
+      case 'throw':
+        tap('throw');
+        this.plan = 'wait';
+        break;
+      case 'juggle': {
+        // Alternate jab and heavy while the foe hangs in the air.
+        tap(me.juggleCount % 2 === 0 ? 'jab' : 'heavy');
+        this.plan = 'wait';
+        break;
+      }
       case 'whiff':
         tap('jab'); // a jab at the air: the mistake the level promised
         this.plan = 'wait';

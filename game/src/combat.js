@@ -63,6 +63,15 @@ export class Match {
           len: 14 + Math.random() * 16,
         });
       }
+    } else if (this.stage.ambient === 'clouds') {
+      for (let i = 0; i < 26; i += 1) {
+        this.ambient.push({
+          kind: 'cloud',
+          x: Math.random() * VIEW_WIDTH, y: 40 + Math.random() * 420,
+          speed: 8 + Math.random() * 18, size: 30 + Math.random() * 70,
+          alpha: 0.10 + Math.random() * 0.14,
+        });
+      }
     } else {
       for (let i = 0; i < 46; i += 1) {
         this.ambient.push({
@@ -137,14 +146,37 @@ export class Match {
     }
   }
 
-  /** Block check: holding away, or crouching against a low; overhead beats a crouch block. */
+  /** Block check: holding away, or crouching against a low; overhead beats a crouch block. Throws are unblockable. */
   isBlocked(defender, moveName) {
     if (!defender.isBlocking || !defender.onGround) return false;
     const m = MOVES[moveName];
+    if (m.unblockable) return false;
     const crouching = defender.state === FIGHTER_STATES.CROUCH || defender.state === FIGHTER_STATES.BLOCK;
     if (m.height === 'high' && crouching) return false;
     if (m.height === 'low' && !crouching) return false;
     return true;
+  }
+
+  /** A timed parry lands: the defender caught the swing, the attacker
+   * staggers open for a punish and a juggle. No damage — the read is the
+   * reward, plus a fat meter gain for the defender. */
+  resolveParry(defender, attacker) {
+    defender.stats.parries += 1;
+    defender.addMeter(15);
+    attacker.enterStagger();
+    attacker.juggleCount = 0;
+    defender.juggleCount = 0;
+    this.showCallout(CALLOUTS.parry, 1.0);
+    this.popups.push({
+      text: 'PARRIED!', x: defender.centerX, y: defender.bodyBox().y - 30,
+      life: 0.9, maxLife: 0.9, color: '#9fd8ff', size: 30,
+    });
+    const body = attacker.bodyBox();
+    this.burst(defender.centerX, body.y + 40, '#9fd8ff', 22, 380);
+    this.burst(defender.centerX, body.y + 40, '#ffffff', 10, 260);
+    this.hitstopFrames = Math.max(this.hitstopFrames, 10);
+    this.shakeFrames = 6;
+    this.shakePower = 4;
   }
 
   resolveHits() {
@@ -153,12 +185,22 @@ export class Match {
       const hitbox = attacker.activeHitbox();
       if (!hitbox) continue;
       if (!boxesOverlap(hitbox, defender.bodyBox())) continue;
-      attacker.hasHitThisSwing = true;
       const moveName = hitbox.move;
       const move = MOVES[moveName];
+      // A throw loses to a swing already out: the grabber eats the hit.
+      if (moveName === 'throw' && defender.state === FIGHTER_STATES.ATTACK) continue;
+      attacker.hasHitThisSwing = true;
+      // A timed parry catches a mid/high swing: the attacker staggers.
+      // Lows and throws beat the parry, so it stays a read, not a wall.
+      if (defender.state === FIGHTER_STATES.PARRY && defender.parryFrames > 0
+        && move.height !== 'low' && !move.unblockable) {
+        this.resolveParry(defender, attacker);
+        continue;
+      }
       const blocked = this.isBlocked(defender, moveName);
-      const result = defender.takeHit(moveName, blocked);
+      const result = defender.takeHit(moveName, blocked, { throwScale: attacker.def.throwScale ?? 1 });
       attacker.addMeter(move.meterGain);
+      if (moveName === 'throw' && !result.blocked) attacker.stats.throws += 1;
       this.registerHit(attacker, defender, moveName, result);
       // Contact point for the burst, at the edge of the defender's body.
       const body = defender.bodyBox();
@@ -191,6 +233,24 @@ export class Match {
     attacker.comboTimer = COMBO_WINDOW_SECONDS;
     this.lastHitAt = this.elapsed;
     attacker.noteCombo(attacker.combo);
+    if (result.juggle) {
+      attacker.juggleCount += 1;
+      attacker.noteJuggle(attacker.juggleCount);
+      this.popups.push({
+        text: `JUGGLE x${attacker.juggleCount}!`, x: defender.centerX, y: defender.bodyBox().y - 30,
+        life: 0.9, maxLife: 0.9, color: '#ffd23f', size: 30,
+      });
+      if (attacker.juggleCount === 1) this.showCallout(CALLOUTS.juggle, 1.0);
+    } else {
+      attacker.juggleCount = 0;
+    }
+    if (moveName === 'throw') {
+      this.showCallout(CALLOUTS.throw, 0.9);
+      this.popups.push({
+        text: 'THROWN!', x: defender.centerX, y: defender.bodyBox().y - 30,
+        life: 0.9, maxLife: 0.9, color: attacker.def.glow, size: 28,
+      });
+    }
     if (attacker.combo >= 2) {
       this.popups.push({
         text: `${attacker.combo} HITS!`, x: defender.centerX, y: defender.bodyBox().y - 30,
@@ -277,6 +337,12 @@ export class Match {
         if (p.y > 640) {
           p.y = -20;
           p.x = Math.random() * (VIEW_WIDTH + 200) - 100;
+        }
+      } else if (p.kind === 'cloud') {
+        p.x += p.speed * STEP;
+        if (p.x > VIEW_WIDTH + 140) {
+          p.x = -140;
+          p.y = 40 + Math.random() * 420;
         }
       } else {
         p.y += p.vy * STEP;

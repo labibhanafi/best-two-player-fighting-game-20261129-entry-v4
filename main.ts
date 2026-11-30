@@ -1,4 +1,4 @@
-// Ember Clash III — the hand-in program (Node 22, standard library only).
+// Ember Clash IV — the hand-in program (Node 22, standard library only).
 // It copies game/ and screenshots/ from beside this file to /output and
 // writes /output/dossier.json with the vendored make.fun library, exactly
 // as the kit's starter does. Outside the grader, MAKEFUN_OUTPUT_DIR stands

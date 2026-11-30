@@ -1,5 +1,5 @@
-// Ember Clash III — shared constants, the four-fighter roster, the move
-// table, both stages and the CPU difficulty ladder. One job: every number
+// Ember Clash IV — shared constants, the six-fighter roster, the move
+// table, three stages and the CPU difficulty ladder. One job: every number
 // the combat, CPU, rendering and shot-staging code agrees on.
 export const VIEW_WIDTH = 1280;
 export const VIEW_HEIGHT = 720;
@@ -24,13 +24,20 @@ export const MOVES = {
   low:      { startup: 8,  active: 4,  recovery: 16, reach: 98,  damage: 8,  hitstop: 4,  knockback: 120, meterGain: 10, height: 'low',  label: 'Low sweep', knockdown: true },
   overhead: { startup: 14, active: 4,  recovery: 20, reach: 92,  damage: 10, hitstop: 5,  knockback: 150, meterGain: 11, height: 'high', label: 'Overhead' },
   super:    { startup: 12, active: 6,  recovery: 26, reach: 190, damage: 26, hitstop: 9,  knockback: 320, meterGain: 0,  height: 'mid',  label: 'Super', knockdown: true, costsMeter: 100 },
+  // Throw: close-range, unblockable, beats block and parry, loses to a
+  // swing already out. Its own grab animation — both arms reaching in.
+  throw:    { startup: 6,  active: 4,  recovery: 16, reach: 80,  damage: 11, hitstop: 6,  knockback: 150, meterGain: 10, height: 'mid',  label: 'Throw', knockdown: true, unblockable: true },
 };
+// Frames a timed parry stays open, and how long a parried attacker staggers.
+export const PARRY_WINDOW_FRAMES = 10;
+export const PARRY_STAGGER_FRAMES = 42;
 export const MOVE_NAMES = Object.keys(MOVES);
 
-// The roster: four silhouettes that read apart at a glance — a broad smith
+// The roster: six silhouettes that read apart at a glance — a broad smith
 // with a hammer, a slim dancer with twin blades, a hulking brute with iron
-// gauntlets, a tall lancer with a long spear. Same move names, different
-// bodies and numbers, so every pairing is a different fight.
+// gauntlets, a tall lancer with a long spear, a tower-shield bulwark and a
+// ribboned storm siren with a chain whip. Same move names, different bodies
+// and numbers, so every pairing is a different fight.
 export const FIGHTERS = {
   kora: {
     id: 'kora',
@@ -63,9 +70,9 @@ export const FIGHTERS = {
     width: 60,
     walkSpeed: 306,
     jumpSpeed: 800,
-    healthScale: 0.95,
-    damageScale: 0.95,
-    reachScale: 0.95,
+    healthScale: 1.0,
+    damageScale: 1.0,
+    reachScale: 1.0,
     recoveryScale: 0.85,
     superName: 'GALE CYCLONE',
     superColor: '#00e5ff',
@@ -80,7 +87,7 @@ export const FIGHTERS = {
     glow: '#ff8a5c',
     height: 214,
     width: 108,
-    walkSpeed: 218,
+    walkSpeed: 232,
     jumpSpeed: 690,
     healthScale: 1.18,
     damageScale: 1.35,
@@ -108,11 +115,51 @@ export const FIGHTERS = {
     superName: 'TEMPEST THRUST',
     superColor: '#b78aff',
   },
+  rook: {
+    id: 'rook',
+    name: 'ROOK',
+    title: 'the Iron Bulwark',
+    style: 'Tower shield · most health, hardest throws, slowest feet',
+    color: '#d9a521',
+    dark: '#5c3d08',
+    glow: '#ffe08a',
+    height: 210,
+    width: 104,
+    walkSpeed: 228,
+    jumpSpeed: 660,
+    healthScale: 1.3,
+    damageScale: 1.1,
+    reachScale: 0.96,
+    recoveryScale: 1.12,
+    throwScale: 1.7,
+    superName: 'BULWARK QUAKE',
+    superColor: '#ffb400',
+  },
+  vex: {
+    id: 'vex',
+    name: 'VEX',
+    title: 'the Storm Siren',
+    style: 'Chain whip · longest chain reach, quickest hands, frail',
+    color: '#ff4fa8',
+    dark: '#6d1042',
+    glow: '#ffb3d9',
+    height: 172,
+    width: 58,
+    walkSpeed: 318,
+    jumpSpeed: 820,
+    healthScale: 0.9,
+    damageScale: 0.88,
+    reachScale: 1.16,
+    recoveryScale: 0.88,
+    superName: 'SIREN TEMPEST',
+    superColor: '#ff7ac0',
+  },
 };
 export const FIGHTER_IDS = Object.keys(FIGHTERS);
 
-// Two stages, two moods: the volcanic Twin Forge (drifting embers) and the
-// rain-drowned bell tower (streaking rain, cold moonlight). The renderer
+// Three stages, three moods: the volcanic Twin Forge (drifting embers), the
+// rain-drowned bell tower (streaking rain, cold moonlight) and the floating
+// Sky Docks (drifting clouds, brass airships, golden hour). The renderer
 // reads everything from here, so a stage is data, not code branches.
 export const STAGES = {
   forge: {
@@ -141,6 +188,19 @@ export const STAGES = {
     ambient: 'rain',
     skyGlow: 'rgba(120,190,255,0.18)',
   },
+  sky: {
+    id: 'sky',
+    name: 'THE SKY DOCKS',
+    tagline: 'a floating sky-dock — cloud sea, brass airships, golden hour',
+    wallTop: '#3a2f5e',
+    wallBottom: '#1a1430',
+    floorTop: '#4a3a5e',
+    floorBottom: '#241a38',
+    accent: '#ffd23f',
+    accentDim: 'rgba(255,210,63,0.16)',
+    ambient: 'clouds',
+    skyGlow: 'rgba(255,190,90,0.22)',
+  },
 };
 export const STAGE_IDS = Object.keys(STAGES);
 
@@ -148,21 +208,24 @@ export const STAGE_IDS = Object.keys(STAGES);
 // fight is. blockChance: how often it guards a readable attack. aggression:
 // how much of its time it spends walking in and swinging. comboSkill: how
 // often it strings a second and third hit. mistakeRate: random whiffs.
+// parrySkill: how often it times a parry on a readable attack. throwSkill:
+// how often it throws up close. juggleSkill: how often it follows a
+// staggered foe with a juggle instead of letting them recover.
 export const CPU_LEVELS = {
   recruit: {
     id: 'recruit', name: 'RECRUIT', reactionFrames: 15, blockChance: 0.22,
     aggression: 0.34, comboSkill: 0.18, superChance: 0.25, mistakeRate: 0.26,
-    jumpChance: 0.05,
+    jumpChance: 0.05, parrySkill: 0.05, throwSkill: 0.08, juggleSkill: 0.1,
   },
   fighter: {
     id: 'fighter', name: 'FIGHTER', reactionFrames: 8, blockChance: 0.5,
     aggression: 0.56, comboSkill: 0.5, superChance: 0.6, mistakeRate: 0.12,
-    jumpChance: 0.09,
+    jumpChance: 0.09, parrySkill: 0.3, throwSkill: 0.3, juggleSkill: 0.45,
   },
   champion: {
-    id: 'champion', name: 'CHAMPION', reactionFrames: 4, blockChance: 0.76,
-    aggression: 0.8, comboSkill: 0.82, superChance: 0.92, mistakeRate: 0.04,
-    jumpChance: 0.13,
+    id: 'champion', name: 'CHAMPION', reactionFrames: 3, blockChance: 0.82,
+    aggression: 0.85, comboSkill: 0.9, superChance: 0.92, mistakeRate: 0.04,
+    jumpChance: 0.13, parrySkill: 0.9, throwSkill: 0.8, juggleSkill: 0.95,
   },
 };
 export const CPU_LEVEL_IDS = Object.keys(CPU_LEVELS);
@@ -173,4 +236,7 @@ export const CALLOUTS = {
   finalRound: { title: 'FINAL ROUND', sub: 'winner takes the match' },
   danger: { title: 'DANGER!', sub: 'one hit from the fall' },
   comeback: { title: 'COMEBACK!', sub: 'from the brink — the lead changes hands' },
+  parry: { title: 'PARRIED!', sub: 'timed guard — the attacker staggers' },
+  throw: { title: 'THROWN!', sub: 'the grab beats the guard' },
+  juggle: { title: 'JUGGLE!', sub: 'kept in the air — the combo lives on' },
 };
