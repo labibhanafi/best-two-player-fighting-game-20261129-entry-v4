@@ -1,0 +1,56 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Ember Clash II — Twin Forge Brawl</title>
+<style>
+  html, body { margin: 0; padding: 0; background: #0d0705; height: 100%; }
+  body {
+    display: flex; flex-direction: column; align-items: center; justify-content: center;
+    font-family: system-ui, -apple-system, "Segoe UI", sans-serif; color: #ffe9b0;
+  }
+  h1 { font-size: 20px; margin: 10px 0 4px; letter-spacing: 2px; }
+  h1 span { color: #ff7a1a; }
+  p.sub { margin: 0 0 10px; font-size: 13px; color: #c9a37e; }
+  canvas {
+    width: min(1280px, 96vw); height: auto; aspect-ratio: 16 / 9;
+    background: #120a08; border: 2px solid #4a2410; border-radius: 8px;
+    box-shadow: 0 0 60px rgba(255, 106, 0, 0.25);
+  }
+  .buttons { margin-top: 10px; display: flex; gap: 10px; }
+  button {
+    font: 600 14px system-ui, sans-serif; color: #ffe9b0; background: #3a1c08;
+    border: 1px solid #ff7a1a; border-radius: 6px; padding: 8px 16px; cursor: pointer;
+  }
+  button:hover { background: #572a0c; }
+  .hint { font-size: 12px; color: #8a6a4a; margin-top: 8px; text-align: center; max-width: 900px; }
+</style>
+</head>
+<body>
+<h1>EMBER CLASH <span>II</span> — TWIN FORGE BRAWL</h1>
+<p class="sub">Kora the Ember Smith vs Sable the Gale Dancer · best of 3 · first to 2 rounds</p>
+<canvas id="game" width="1280" height="720"></canvas>
+<div class="buttons">
+  <button id="startBtn" type="button">Start fight (Enter)</button>
+  <button id="rematchBtn" type="button">Rematch (R)</button>
+  <button id="muteBtn" type="button">Mute (M)</button>
+</div>
+<p class="hint">P1: A/D move · W jump · S crouch &amp; block · F jab · G heavy · V low sweep · B overhead · H SUPER · double-tap A/D dash &nbsp;|&nbsp; P2: arrows move/jump/crouch · K jab · L heavy · , low · . overhead · / SUPER · double-tap arrows dash</p>
+<script type="module" src="./src/main.js"></script>
+<script>
+  // Mouse controls: the buttons above do the same jobs as Enter, R and M.
+  // They reach into the game only through keyboard events, so the mouse
+  // path and the keyboard path stay one code path.
+  document.getElementById('startBtn').addEventListener('click', () => {
+    window.dispatchEvent(new KeyboardEvent('keydown', { code: 'Enter' }));
+  });
+  document.getElementById('rematchBtn').addEventListener('click', () => {
+    window.dispatchEvent(new KeyboardEvent('keydown', { code: 'KeyR' }));
+  });
+  document.getElementById('muteBtn').addEventListener('click', () => {
+    window.dispatchEvent(new KeyboardEvent('keydown', { code: 'KeyM' }));
+  });
+</script>
+</body>
+</html>
